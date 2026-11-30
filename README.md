@@ -18,7 +18,8 @@ adds its own tools, CLAUDE.md notes and docs.
    It sets the module path, the name (binary, image, compose service) and the env
    prefix (`FOO_MCP_*`), writes this template's commit to `.template-version`, and
    deletes itself. It needs Go, Perl and, for `.template-version`, the `gh` CLI.
-3. Replace `tools/example` with the server's tools, and fill in `CLAUDE.md`
+3. Replace `tools/example` with the server's tools and `skills/echo-text` with its
+   skills (or none), and fill in `CLAUDE.md`
    (Project Overview and Project-Specific Notes), `docs/architecture.md` and
    `docs/runbook.md`. Check `LICENSE` and the `LICENSE` value in `release.yml`.
 
@@ -33,6 +34,8 @@ adds its own tools, CLAUDE.md notes and docs.
 - `internal/telemetry`: OpenTelemetry traces and metrics for every MCP call, including
   response sizes; off until an OTLP endpoint is set.
 - `tools/example`: one `echo` tool showing the shape of a tool group.
+- `skills/`: skills published over MCP (`io.modelcontextprotocol/skills`), embedded in
+  the binary and served by `internal/skillsfs`; `echo-text` is the example.
 - Tests: tools end to end over the SDK's in-memory transport (`TestListTools`), and
   `integration/` over real Streamable HTTP (`TestMCPTools`).
 - `Taskfile.yml`, a multi-stage distroless `Dockerfile`, a sample
@@ -48,12 +51,13 @@ adds its own tools, CLAUDE.md notes and docs.
 - **owned** files stay identical to the template: the process doc, ADR and spec
   templates, issue and PR templates, `.claude/settings.json`, security and Dependabot
   config, sponsorship, `cliff.toml`, the sync workflow, and `internal/auth`,
-  `internal/health`, `internal/logging` and `internal/telemetry`.
+  `internal/health`, `internal/logging`, `internal/skillsfs` and `internal/telemetry`.
 - **seeded** files start from the template, then belong to the repo: `CLAUDE.md`,
   `main.go`, the Taskfile, Dockerfile, compose, `.env.example`, `.golangci.yml`,
   `.gitignore`, and the PR Checks and Release workflows.
 
-The server's own code (`internal/server`, `tools/`, `integration/`) isn't shared.
+The server's own code (`internal/server`, `tools/`, `skills/`, `integration/`) isn't
+shared.
 `docs/process.md` holds the workflow itself.
 
 ## Changing the shared process
