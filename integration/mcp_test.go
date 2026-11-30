@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/extensions/skills"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/philosowaffle/go-mcp-template/internal/server"
@@ -34,8 +35,11 @@ func mcpSession(t *testing.T) *mcp.ClientSession {
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{Stateless: true})
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "integration", Version: "0"}, nil).
-		Connect(ctx(t), &mcp.StreamableClientTransport{Endpoint: ts.URL}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "integration", Version: "0"}, nil)
+	if err := skills.AddMethods(client); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := client.Connect(ctx(t), &mcp.StreamableClientTransport{Endpoint: ts.URL}, nil)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
@@ -72,5 +76,39 @@ func TestMCPTools(t *testing.T) {
 				t.Fatalf("tool error: %+v", out.Content)
 			}
 		})
+	}
+}
+
+// TestMCPSkills lists every skill over Streamable HTTP and reads each file,
+// checking it against the skill's manifest.
+func TestMCPSkills(t *testing.T) {
+	cs := mcpSession(t)
+	n := 0
+	for entry, err := range skills.List(ctx(t), cs, nil, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		n++
+		manifest, _ := entry.Resources.List()
+		for _, r := range manifest {
+			read, err := cs.ReadResource(ctx(t), &mcp.ReadResourceParams{URI: r.URI})
+			if err != nil {
+				t.Fatalf("resources/read %s: %v", r.URI, err)
+			}
+			data := []byte(read.Contents[0].Text)
+			if read.Contents[0].Blob != nil {
+				data = read.Contents[0].Blob
+			}
+			verify := skills.VerifyResource(entry, r.URI, data)
+			if r.URI == entry.URI {
+				verify = skills.VerifySkillMD(entry, data)
+			}
+			if verify != nil {
+				t.Errorf("%s: %v", r.URI, verify)
+			}
+		}
+	}
+	if n == 0 {
+		t.Error("no skills served")
 	}
 }

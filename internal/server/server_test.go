@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/extensions/skills"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -24,7 +25,11 @@ func newSession(t *testing.T) *mcp.ClientSession {
 	}
 	t.Cleanup(func() { _ = ss.Close() })
 
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, clientT, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
+	if err := skills.AddMethods(client); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := client.Connect(ctx, clientT, nil)
 	if err != nil {
 		t.Fatalf("client connect: %v", err)
 	}
@@ -78,6 +83,61 @@ func TestListTools(t *testing.T) {
 	want := []string{"echo"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("tools = %v, want %v", got, want)
+	}
+}
+
+// TestListSkills pins the served skills and checks every file of each against
+// its manifest, the way a client verifies what it reads. Add each new skill
+// here.
+func TestListSkills(t *testing.T) {
+	cs := newSession(t)
+	ctx := context.Background()
+
+	caps := cs.InitializeResult().Capabilities
+	if _, ok := caps.Extensions[skills.ExtensionID]; !ok || caps.Resources == nil {
+		t.Fatalf("capabilities = %+v, want %s with resources", caps, skills.ExtensionID)
+	}
+
+	var got []string
+	for entry, err := range skills.List(ctx, cs, nil, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, entry.Frontmatter.Name())
+		res, err := skills.Get(ctx, cs, &skills.GetSkillParams{URI: entry.URI})
+		if err != nil {
+			t.Fatalf("skills/get %s: %v", entry.URI, err)
+		}
+		manifest, _ := res.Skill.Resources.List()
+		for _, r := range manifest {
+			read, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: r.URI})
+			if err != nil {
+				t.Fatalf("resources/read %s: %v", r.URI, err)
+			}
+			data := []byte(read.Contents[0].Text)
+			if read.Contents[0].Blob != nil {
+				data = read.Contents[0].Blob
+			}
+			verify := skills.VerifyResource(res.Skill, r.URI, data)
+			if r.URI == entry.URI {
+				verify = skills.VerifySkillMD(res.Skill, data)
+			}
+			if verify != nil {
+				t.Errorf("%s: %v", r.URI, verify)
+			}
+		}
+	}
+	sort.Strings(got)
+	want := []string{"echo-text"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("skills = %v, want %v", got, want)
+	}
+
+	if _, err := skills.Get(ctx, cs, &skills.GetSkillParams{URI: "skill://missing/SKILL.md"}); err == nil {
+		t.Error("skills/get of an unknown skill succeeded")
+	}
+	if _, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: "skill://echo-text/missing.md"}); err == nil {
+		t.Error("resources/read of an unknown skill file succeeded")
 	}
 }
 
