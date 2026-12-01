@@ -11,7 +11,7 @@
 // after it expires.
 //
 // Clients that can't be asked (an older protocol, or no elicitation
-// capability) get [Unsupported], and the tool keeps its usual behaviour.
+// capability) get [Unsupported], and the tool keeps its usual behavior.
 //
 // A tool handler uses it like this:
 //
@@ -21,7 +21,7 @@
 //	}
 //	switch outcome {
 //	case elicit.Declined:
-//		return nil, Out{Status: "cancelled"}, nil
+//		return nil, Out{Status: "canceled"}, nil
 //	case elicit.Confirmed, elicit.Unsupported:
 //		// go ahead
 //	}
@@ -46,7 +46,7 @@ type Outcome int
 
 const (
 	// Unsupported means the client can't be asked; keep the tool's usual
-	// behaviour (for a link, put the URL in the result).
+	// behavior (for a link, put the URL in the result).
 	Unsupported Outcome = iota
 	// Pending means the returned result asks the user; return it unchanged.
 	Pending
