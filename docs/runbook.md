@@ -26,6 +26,44 @@ go to a collector that takes them: `mcp.server.response.size` and
 `mcp.server.operation.duration`, histograms by method and tool. Without a collector,
 `<PREFIX>_LOG_LEVEL=debug` logs each call's size and duration.
 
+## Elicitation
+
+Tools gated with `internal/elicit` ask the user through multi round-trip requests
+(SEP-2322): the first `tools/call` returns `"resultType": "input_required"` with
+`inputRequests` and a signed `requestState`; the client asks the user and calls the
+tool again with `inputResponses` and the same `requestState`. Nothing is kept between
+the two calls. The state expires after 10 minutes and holds only for the same tool and
+arguments. `<PREFIX>_ELICIT_KEY` signs it (random per process when unset; see
+`.env.example`).
+
+To see the question a running server sends (2026-07-28 protocol, `_meta` per request):
+
+```sh
+H=(-H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream'
+   -H 'Mcp-Protocol-Version: 2026-07-28' -H 'Mcp-Method: tools/call' -H 'Mcp-Name: confirm_echo')
+META='"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}}}'
+curl -s "${H[@]}" http://127.0.0.1:8080/ \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"confirm_echo","arguments":{"text":"hi"},'"$META"'}}'
+```
+
+### Checking elicitation reaches the client through a gateway
+
+A gateway in front of the server must pass both halves through unchanged:
+
+1. Call a gated tool through the gateway with a client that declares elicitation. The
+   result must keep `resultType`, `inputRequests` and `requestState`. A gateway that
+   rebuilds results often drops them, and the client then sees an empty result.
+2. Answer the question. The retried call must reach the server with `inputResponses`
+   and `requestState` intact; with debug logging the server logs the second
+   `tools/call`. If the tool asks again every time, the gateway is dropping or
+   rewriting `requestState`.
+3. A client that doesn't declare elicitation, or speaks an older protocol, must get
+   the tool's usual result with no question. If the gateway rewrites the client's
+   capabilities, every client looks like this.
+
+If a step fails, connect the client to the server directly for gated tools; the tools
+still work without elicitation, as they did before.
+
 ## Skills
 
 The server publishes the skills in `skills/` over MCP (`io.modelcontextprotocol/skills`):

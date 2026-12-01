@@ -31,11 +31,18 @@ func ctx(t *testing.T) context.Context {
 // connects a client to it.
 func mcpSession(t *testing.T) *mcp.ClientSession {
 	t.Helper()
+	return mcpSessionWith(t, nil)
+}
+
+// mcpSessionWith is mcpSession with client options, e.g. an elicitation
+// handler.
+func mcpSessionWith(t *testing.T, opts *mcp.ClientOptions) *mcp.ClientSession {
+	t.Helper()
 	srv := server.New()
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{Stateless: true})
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
-	client := mcp.NewClient(&mcp.Implementation{Name: "integration", Version: "0"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "integration", Version: "0"}, opts)
 	if err := skills.AddMethods(client); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +65,8 @@ func TestMCPTools(t *testing.T) {
 	}
 
 	cases := map[string]map[string]any{
-		"echo": {"text": "integration"},
+		"echo":         {"text": "integration"},
+		"confirm_echo": {"text": "integration"},
 	}
 	for _, tool := range res.Tools {
 		if _, ok := cases[tool.Name]; !ok {
@@ -110,5 +118,26 @@ func TestMCPSkills(t *testing.T) {
 	}
 	if n == 0 {
 		t.Error("no skills served")
+	}
+}
+
+// TestMCPElicitation confirms through the stateless Streamable HTTP server,
+// as main serves it: the question travels in the tool result and the answer in
+// the retried call, with no callback from server to client.
+func TestMCPElicitation(t *testing.T) {
+	asked := 0
+	cs := mcpSessionWith(t, &mcp.ClientOptions{
+		ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+			asked++
+			return &mcp.ElicitResult{Action: "accept"}, nil
+		},
+	})
+	res, err := cs.CallTool(ctx(t), &mcp.CallToolParams{Name: "confirm_echo", Arguments: map[string]any{"text": "integration"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, _ := res.StructuredContent.(map[string]any)["status"].(string)
+	if res.IsError || status != "confirmed" || asked != 1 {
+		t.Errorf("status = %q (error %v), asked %d times; want confirmed after one question", status, res.IsError, asked)
 	}
 }

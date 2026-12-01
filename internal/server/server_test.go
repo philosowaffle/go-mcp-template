@@ -16,6 +16,12 @@ import (
 // rather than mocking the tools.
 func newSession(t *testing.T) *mcp.ClientSession {
 	t.Helper()
+	return newSessionWith(t, nil)
+}
+
+// newSessionWith connects a client with opts, e.g. an elicitation handler.
+func newSessionWith(t *testing.T, opts *mcp.ClientOptions) *mcp.ClientSession {
+	t.Helper()
 	ctx := context.Background()
 
 	clientT, serverT := mcp.NewInMemoryTransports()
@@ -25,7 +31,7 @@ func newSession(t *testing.T) *mcp.ClientSession {
 	}
 	t.Cleanup(func() { _ = ss.Close() })
 
-	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, opts)
 	if err := skills.AddMethods(client); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +86,7 @@ func TestListTools(t *testing.T) {
 		}
 	}
 	sort.Strings(got)
-	want := []string{"echo"}
+	want := []string{"confirm_echo", "echo"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("tools = %v, want %v", got, want)
 	}
@@ -177,6 +183,44 @@ func TestEcho(t *testing.T) {
 			}
 			if out.Text != tt.want {
 				t.Errorf("text = %q, want %q", out.Text, tt.want)
+			}
+		})
+	}
+}
+
+// TestConfirmEcho_ConfirmDeclineFallback covers the elicitation example: the
+// user confirms, declines, or can't be asked (the tool goes ahead as it would
+// without elicitation).
+func TestConfirmEcho_ConfirmDeclineFallback(t *testing.T) {
+	answer := func(action string) *mcp.ClientOptions {
+		return &mcp.ClientOptions{
+			ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+				return &mcp.ElicitResult{Action: action}, nil
+			},
+		}
+	}
+	tests := []struct {
+		name       string
+		opts       *mcp.ClientOptions
+		wantStatus string
+		wantText   string
+	}{
+		{"confirm", answer("accept"), "confirmed", "hello"},
+		{"decline", answer("decline"), "declined", ""},
+		{"no elicitation", nil, "not_asked", "hello"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cs := newSessionWith(t, tt.opts)
+			var out struct {
+				Status string `json:"status"`
+				Text   string `json:"text"`
+			}
+			if errText := call(t, cs, "confirm_echo", map[string]any{"text": "hello"}, &out); errText != "" {
+				t.Fatalf("tool error: %s", errText)
+			}
+			if out.Status != tt.wantStatus || out.Text != tt.wantText {
+				t.Errorf("got %+v, want status %q text %q", out, tt.wantStatus, tt.wantText)
 			}
 		})
 	}

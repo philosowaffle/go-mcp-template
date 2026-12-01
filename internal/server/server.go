@@ -6,6 +6,7 @@ package server
 import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/philosowaffle/go-mcp-template/internal/elicit"
 	"github.com/philosowaffle/go-mcp-template/internal/skillsfs"
 	skillfiles "github.com/philosowaffle/go-mcp-template/skills"
 	"github.com/philosowaffle/go-mcp-template/tools/example"
@@ -33,11 +34,12 @@ var (
 
 // instructions tells the client what the tools are for and how to use them
 // together. Replace it with this server's own.
-const instructions = `An example server. echo returns the text it is given.`
+const instructions = `An example server. echo returns the text it is given; confirm_echo asks the user first.`
 
 // New builds the MCP server with every tool and skill registered. Skills come
 // from the embedded skills/ folder; New panics if one is malformed, which
-// TestListSkills catches before it ships.
+// TestListSkills catches before it ships, or if <EnvPrefix>_ELICIT_KEY is set
+// but too short.
 func New() *mcp.Server {
 	catalog, err := skillsfs.Load(skillfiles.FS)
 	if err != nil {
@@ -56,7 +58,14 @@ func New() *mcp.Server {
 		Capabilities: caps,
 	})
 
-	example.AddTools(s)
+	// gate asks the user before a tool acts (internal/elicit). Its key comes
+	// from <EnvPrefix>_ELICIT_KEY, or is random when unset.
+	gate, err := elicit.FromEnv(EnvPrefix)
+	if err != nil {
+		panic(err)
+	}
+
+	example.AddTools(s, gate)
 
 	if err := catalog.Register(s); err != nil {
 		panic(err)

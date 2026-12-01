@@ -31,9 +31,12 @@ adds its own tools, CLAUDE.md notes and docs.
   that refuses to listen beyond loopback without auth.
 - `internal/server`: the tool registry, plus the server's `Name` and `EnvPrefix`.
 - `internal/auth`, `internal/health`, `internal/logging`: shared packages.
+- `internal/elicit`: asks the user before a tool acts (a yes/no form, or a link to
+  open), with signed multi round-trip requests that work on a stateless server.
 - `internal/telemetry`: OpenTelemetry traces and metrics for every MCP call, including
   response sizes; off until an OTLP endpoint is set.
-- `tools/example`: one `echo` tool showing the shape of a tool group.
+- `tools/example`: an `echo` tool showing the shape of a tool group, and
+  `confirm_echo`, gated behind a confirmation.
 - `skills/`: skills published over MCP (`io.modelcontextprotocol/skills`), embedded in
   the binary and served by `internal/skillsfs`; `echo-text` is the example.
 - Tests: tools end to end over the SDK's in-memory transport (`TestListTools`), and
